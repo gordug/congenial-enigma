@@ -1,0 +1,120 @@
+@page "/admin/roles"
+@using AuthApp.Common.Auth
+@using AuthApp.Data
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Identity
+@attribute [Authorize(Policy = AuthPolicies.AdminOnly)]
+@inject UserManager<ApplicationUser> UserManager
+
+<PageTitle>Role management</PageTitle>
+
+<h1>Role management</h1>
+
+<p>Grant or revoke demo roles for each seeded user.</p>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="alert alert-info">@_statusMessage</div>
+}
+
+@if (_rows.Count == 0)
+{
+    <p><em>Loading users...</em></p>
+}
+else
+{
+    <table class="table align-middle">
+        <thead>
+        <tr>
+            <th>User</th>
+            @foreach (var role in AuthRoles.All)
+            {
+                <th>@role</th>
+            }
+        </tr>
+        </thead>
+        <tbody>
+        @foreach (var row in _rows)
+        {
+            <tr>
+                <td>
+                    <strong>@row.DisplayName</strong><br />
+                    <small>@row.Email</small>
+                </td>
+                @foreach (var role in AuthRoles.All)
+                {
+                    var hasRole = row.Roles.Contains(role);
+                    <td>
+                        <form @formname="@($"toggle-role-{row.UserId}-{role}")" @onsubmit="ToggleRoleAsync" method="post">
+                            <AntiforgeryToken />
+                            <input type="hidden" name="@nameof(TargetUserId)" value="@row.UserId" />
+                            <input type="hidden" name="@nameof(TargetRole)" value="@role" />
+                            <button type="submit" class="btn @(hasRole ? "btn-success" : "btn-outline-secondary") btn-sm">
+                                @(hasRole ? "Granted" : "Grant")
+                            </button>
+                        </form>
+                    </td>
+                }
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+@code {
+    [SupplyParameterFromForm] private string? TargetUserId { get; set; }
+
+    [SupplyParameterFromForm] private string? TargetRole { get; set; }
+
+    private readonly List<UserRoleRow> _rows = [];
+    private string? _statusMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadRowsAsync();
+    }
+
+    private async Task LoadRowsAsync()
+    {
+        _rows.Clear();
+
+        foreach (var user in UserManager.Users.OrderBy(candidate => candidate.Email))
+        {
+            var roles = await UserManager.GetRolesAsync(user);
+            _rows.Add(new UserRoleRow(
+                user.Id,
+                user.DisplayName ?? user.UserName ?? user.Email ?? user.Id,
+                user.Email ?? string.Empty,
+                roles.ToHashSet(StringComparer.Ordinal)));
+        }
+    }
+
+    private async Task ToggleRoleAsync()
+    {
+        if (string.IsNullOrWhiteSpace(TargetUserId) || string.IsNullOrWhiteSpace(TargetRole))
+        {
+            _statusMessage = "Role update request was incomplete.";
+            return;
+        }
+
+        var user = await UserManager.FindByIdAsync(TargetUserId);
+        if (user is null)
+        {
+            _statusMessage = "User not found.";
+            return;
+        }
+
+        var hasRole = await UserManager.IsInRoleAsync(user, TargetRole);
+        var result = hasRole
+            ? await UserManager.RemoveFromRoleAsync(user, TargetRole)
+            : await UserManager.AddToRoleAsync(user, TargetRole);
+
+        _statusMessage = result.Succeeded
+            ? $"{TargetRole} {(hasRole ? "revoked from" : "granted to")} {user.Email}."
+            : string.Join(", ", result.Errors.Select(error => error.Description));
+
+        await LoadRowsAsync();
+    }
+
+    private sealed record UserRoleRow(string UserId, string DisplayName, string Email, HashSet<string> Roles);
+}

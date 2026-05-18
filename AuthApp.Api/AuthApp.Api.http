@@ -1,0 +1,73 @@
+
+
+< {%
+    request.variables.set("api_HostAddress", "localhost:7181")
+%}
+GET https://{{api_HostAddress}}/
+Accept: application/json
+
+###
+
+< {%
+    request.variables.set("api_HostAddress", "localhost:7181")
+%}
+POST https://{{api_HostAddress}}/auth/pat-login
+Content-Type: application/json
+
+{
+  "token": "string"
+}
+
+###
+
+< {%
+    request.variables.set("api_HostAddress", "localhost:7181")
+%}
+POST https://{{api_HostAddress}}/auth/refresh
+Content-Type: application/json
+
+{
+  "refreshToken": "string"
+}
+
+###
+
+< {%
+    request.variables.set("api_HostAddress", "localhost:7181")
+%}
+GET https://{{api_HostAddress}}/me
+Accept: application/json
+
+###
+
+< {%
+    request.variables.set("api_HostAddress", "localhost:7181")
+%}
+POST https://{{api_HostAddress}}/demo/jobs
+Content-Type: application/json
+
+{
+  "title": "string",
+  "description": "string"
+}
+
+###
+
+< {%
+    request.variables.set("api_HostAddress", "localhost:7181")
+    request.variables.set("requestId", "string")
+%}
+
+POST https://{{api_HostAddress}}/demo/requests/{{requestId}}/decision
+Content-Type: application/json
+
+{
+  "approved": true
+}
+
+###
+< {%
+    request.variables.set("api_HostAddress", "localhost:7181")
+%}
+GET https://{{api_HostAddress}}/demo/
+Accept: application/json

@@ -1,0 +1,503 @@
+@page "/api-tokens"
+@page "/admin/api-tokens"
+@using System.ComponentModel.DataAnnotations
+@using System.Globalization
+@using System.Security.Cryptography
+@using AuthApp.Common.Auth
+@using AuthApp.Data
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@attribute [Authorize]
+@inject ApplicationDbContext DbContext
+@inject UserManager<ApplicationUser> UserManager
+
+<PageTitle>My API tokens</PageTitle>
+
+<h1>My API tokens</h1>
+
+<p>Create personal access tokens for your own account with a reduced API role scope and a bounded expiry.</p>
+
+@if (_currentUser is null)
+{
+    <div class="alert alert-danger">Unable to load the current user.</div>
+}
+else
+{
+    <p class="text-muted">Signed in as <strong>@DisplayUser(_currentUser)</strong>.</p>
+}
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="alert alert-info">@_statusMessage</div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_newTokenValue))
+{
+    <div class="alert alert-warning">
+        <strong>Copy this token now:</strong> <code>@_newTokenValue</code>
+    </div>
+}
+
+@if (!_canCreateTokens)
+{
+    <div class="alert alert-warning">
+        Your account does not currently have <code>@AuthRoles.ApiAccess</code>, so it cannot create API tokens.
+    </div>
+}
+
+<EditForm Model="Input" FormName="create-api-token" OnValidSubmit="CreateTokenAsync" method="post">
+    <DataAnnotationsValidator />
+    <ValidationSummary class="text-danger" role="alert" />
+
+    <div class="row g-3">
+        <div class="col-md-6">
+            <label class="form-label" for="token-name">Token name</label>
+            <InputText id="token-name" class="form-control" @bind-Value="Input.Name" />
+            <ValidationMessage For="() => Input.Name" class="text-danger" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label" for="token-expiry-days">Expiry (days)</label>
+            <InputNumber id="token-expiry-days" class="form-control" @bind-Value="Input.ExpiryDays" />
+            <div class="form-text">Defaults to 30 days and can be set up to 365 days.</div>
+            <ValidationMessage For="() => Input.ExpiryDays" class="text-danger" />
+        </div>
+        <div class="col-md-3 d-flex align-items-end">
+            <button type="submit" class="btn btn-primary w-100" disabled="@(!_canCreateTokens)">Create token</button>
+        </div>
+    </div>
+
+    <fieldset class="mt-4">
+        <legend class="fs-5">Token roles</legend>
+        <p class="text-muted">Tokens always include <code>@AuthRoles.ApiAccess</code>. Select any extra roles you want this token to have.</p>
+
+        @if (_currentUser is null)
+        {
+            <p><em>Loading role options...</em></p>
+        }
+        else if (_availableRoleOptions.Count == 0)
+        {
+            <p class="text-muted">No extra roles are available for your account, so this token will only have API access.</p>
+        }
+        else
+        {
+            <div class="row g-3">
+                @foreach (var roleOption in _availableRoleOptions)
+                {
+                    <div class="col-md-4">
+                        <div class="form-check border rounded p-3 h-100">
+                            <InputCheckbox id="@roleOption.InputId" class="form-check-input" @bind-Value="roleOption.IsSelected" />
+                            <label class="form-check-label ms-2" for="@roleOption.InputId">
+                                <strong>@roleOption.Label</strong>
+                            </label>
+                            <div class="form-text">@roleOption.Description</div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </fieldset>
+</EditForm>
+
+<table class="table mt-4 align-middle">
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Roles</th>
+            <th>Prefix</th>
+            <th>Created</th>
+            <th>Expires</th>
+            <th>Last used</th>
+            <th>Status</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+    @if (_tokens.Count == 0)
+    {
+        <tr>
+            <td colspan="8"><em>No API tokens have been created yet.</em></td>
+        </tr>
+    }
+    else
+    {
+        @foreach (var token in _tokens)
+        {
+            <tr>
+                <td>@token.Name</td>
+                <td>@FormatGrantedRoles(token)</td>
+                <td><code>@token.TokenPrefix</code></td>
+                <td>@token.CreatedAtUtc.LocalDateTime</td>
+                <td>@FormatDate(token.ExpiresAtUtc)</td>
+                <td>@FormatDate(token.LastUsedAtUtc)</td>
+                <td>@FormatStatus(token)</td>
+                <td>
+                    @if (token.RevokedAtUtc is null)
+                    {
+                        <div class="d-flex flex-column gap-2">
+                            <form @formname="@($"rotate-token-{token.Id}")" @onsubmit="RotateTokenAsync" method="post">
+                                <AntiforgeryToken />
+                                <input type="hidden" name="@nameof(RotateTokenId)" value="@token.Id" />
+                                <div class="input-group input-group-sm">
+                                    <input id="@($"rotate-expiry-{token.Id}")"
+                                           type="number"
+                                           class="form-control"
+                                           min="1"
+                                           max="365"
+                                           name="@nameof(RotateExpiryDays)"
+                                           value="@GetSuggestedRotateExpiryDays(token)" />
+                                    <button type="submit" class="btn btn-outline-primary">Rotate</button>
+                                </div>
+                            </form>
+                            <form @formname="@($"revoke-token-{token.Id}")" @onsubmit="RevokeTokenAsync" method="post">
+                                <AntiforgeryToken />
+                                <input type="hidden" name="@nameof(RevokeTokenId)" value="@token.Id" />
+                                <button type="submit" class="btn btn-outline-danger btn-sm">Revoke</button>
+                            </form>
+                        </div>
+                    }
+                </td>
+            </tr>
+        }
+    }
+    </tbody>
+</table>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = null!;
+
+    [SupplyParameterFromForm(FormName = "create-api-token")]
+    private CreateTokenModel Input { get; set; } = null!;
+
+    [SupplyParameterFromForm]
+    private Guid? RevokeTokenId { get; set; }
+
+    [SupplyParameterFromForm]
+    private Guid? RotateTokenId { get; set; }
+
+    [SupplyParameterFromForm]
+    private int? RotateExpiryDays { get; set; }
+
+    private ApplicationUser? _currentUser;
+    private HashSet<string> _currentRoles = [];
+    private List<ApiPersonalAccessToken> _tokens = [];
+    private List<RoleOption> _availableRoleOptions = [];
+    private bool _canCreateTokens;
+    private string? _newTokenValue;
+    private string? _statusMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+        await LoadPageStateAsync();
+        if (HttpMethods.IsGet(HttpContext.Request.Method))
+        {
+            ResetInput();
+        }
+    }
+
+    private async Task LoadPageStateAsync()
+    {
+        Input ??= new();
+        _currentUser = await UserManager.GetUserAsync(HttpContext.User);
+        if (_currentUser is null)
+        {
+            _currentRoles.Clear();
+            _availableRoleOptions = [];
+            _tokens = [];
+            _canCreateTokens = false;
+            return;
+        }
+
+        _currentRoles = (await UserManager.GetRolesAsync(_currentUser)).ToHashSet(StringComparer.Ordinal);
+        _canCreateTokens = _currentRoles.Contains(AuthRoles.ApiAccess);
+        _availableRoleOptions = CreateRoleOptions(_currentRoles, Input);
+
+        _tokens = (await DbContext.ApiPersonalAccessTokens
+            .Where(token => token.UserId == _currentUser.Id)
+            .ToListAsync())
+            .OrderByDescending(token => token.CreatedAtUtc)
+            .ToList();
+    }
+
+    private async Task CreateTokenAsync()
+    {
+        _newTokenValue = null;
+        await LoadPageStateAsync();
+        if (_currentUser is null)
+        {
+            _statusMessage = "Current user could not be resolved.";
+            return;
+        }
+
+        if (!_canCreateTokens)
+        {
+            _statusMessage = $"Your account must have {AuthRoles.ApiAccess} before it can create API tokens.";
+            return;
+        }
+
+        var requestedRoles = GetRequestedRoles();
+        if (requestedRoles.Except(_currentRoles, StringComparer.Ordinal).Any())
+        {
+            _statusMessage = "Tokens can only grant roles that your account currently has.";
+            return;
+        }
+
+        var grantedRoles = GrantedRoleSet.Serialize([AuthRoles.ApiAccess, .. requestedRoles]);
+        var tokenName = Input.Name.Trim();
+        var rawToken = GenerateRawToken();
+
+        DbContext.ApiPersonalAccessTokens.Add(CreateStoredToken(
+            _currentUser.Id,
+            tokenName,
+            rawToken,
+            grantedRoles,
+            DateTimeOffset.UtcNow.AddDays(Input.ExpiryDays),
+            _currentUser.Id));
+
+        await DbContext.SaveChangesAsync();
+        await LoadPageStateAsync();
+        ResetInput();
+
+        _newTokenValue = rawToken;
+        _statusMessage = $"Created token '{tokenName}'.";
+    }
+
+    private async Task RevokeTokenAsync()
+    {
+        _newTokenValue = null;
+        await LoadPageStateAsync();
+        if (_currentUser is null || RevokeTokenId is null)
+        {
+            _statusMessage = "Token not found.";
+            return;
+        }
+
+        var token = await DbContext.ApiPersonalAccessTokens
+            .SingleOrDefaultAsync(candidate => candidate.Id == RevokeTokenId.Value && candidate.UserId == _currentUser.Id);
+        if (token is null)
+        {
+            _statusMessage = "Token not found.";
+            return;
+        }
+
+        token.RevokedAtUtc = DateTimeOffset.UtcNow;
+        await DbContext.SaveChangesAsync();
+        await LoadPageStateAsync();
+
+        _statusMessage = $"Revoked token '{token.Name}'.";
+    }
+
+    private async Task RotateTokenAsync()
+    {
+        _newTokenValue = null;
+        await LoadPageStateAsync();
+        if (_currentUser is null || RotateTokenId is null)
+        {
+            _statusMessage = "Token not found.";
+            return;
+        }
+
+        if (!_canCreateTokens)
+        {
+            _statusMessage = $"Your account must have {AuthRoles.ApiAccess} before it can rotate API tokens.";
+            return;
+        }
+
+        if (RotateExpiryDays is null or < 1 or > 365)
+        {
+            _statusMessage = "Rotation expiry must be between 1 and 365 days.";
+            return;
+        }
+
+        var token = await DbContext.ApiPersonalAccessTokens
+            .SingleOrDefaultAsync(candidate => candidate.Id == RotateTokenId.Value && candidate.UserId == _currentUser.Id);
+        if (token is null)
+        {
+            _statusMessage = "Token not found.";
+            return;
+        }
+
+        if (token.RevokedAtUtc is not null)
+        {
+            _statusMessage = $"Token '{token.Name}' has already been revoked.";
+            return;
+        }
+
+        var grantedRoles = GrantedRoleSet.IntersectWithCurrentRoles(token.GrantedRolesCsv, _currentRoles);
+        if (!grantedRoles.Contains(AuthRoles.ApiAccess))
+        {
+            _statusMessage = $"Token '{token.Name}' can no longer be rotated because your account no longer has API access.";
+            return;
+        }
+
+        var rawToken = GenerateRawToken();
+        token.RevokedAtUtc = DateTimeOffset.UtcNow;
+        DbContext.ApiPersonalAccessTokens.Add(CreateStoredToken(
+            _currentUser.Id,
+            token.Name,
+            rawToken,
+            GrantedRoleSet.Serialize(grantedRoles),
+            DateTimeOffset.UtcNow.AddDays(RotateExpiryDays.Value),
+            _currentUser.Id));
+
+        await DbContext.SaveChangesAsync();
+        await LoadPageStateAsync();
+
+        _newTokenValue = rawToken;
+        _statusMessage = $"Rotated token '{token.Name}'. The replacement token now expires in {RotateExpiryDays.Value} days.";
+    }
+
+    private void ResetInput()
+    {
+        Input ??= new();
+        Input.Name = "My app token";
+        Input.ExpiryDays = 30;
+        Input.IncludeAdmin = _currentRoles.Contains(AuthRoles.Admin);
+        Input.IncludeManager = _currentRoles.Contains(AuthRoles.Manager);
+        Input.IncludeReports = _currentRoles.Contains(AuthRoles.Reports);
+        _availableRoleOptions = CreateRoleOptions(_currentRoles, Input);
+    }
+
+    private List<string> GetRequestedRoles()
+    {
+        var roles = new List<string>();
+        if (Input.IncludeAdmin)
+        {
+            roles.Add(AuthRoles.Admin);
+        }
+
+        if (Input.IncludeManager)
+        {
+            roles.Add(AuthRoles.Manager);
+        }
+
+        if (Input.IncludeReports)
+        {
+            roles.Add(AuthRoles.Reports);
+        }
+
+        return roles;
+    }
+
+    private static int GetSuggestedRotateExpiryDays(ApiPersonalAccessToken token)
+    {
+        if (token.ExpiresAtUtc is null)
+        {
+            return 30;
+        }
+
+        var daysRemaining = (int)Math.Ceiling((token.ExpiresAtUtc.Value - DateTimeOffset.UtcNow).TotalDays);
+        return Math.Clamp(daysRemaining > 0 ? daysRemaining : 30, 1, 365);
+    }
+
+    private static string GenerateRawToken() =>
+        $"pat_{Convert.ToHexString(RandomNumberGenerator.GetBytes(24))}";
+
+    private static ApiPersonalAccessToken CreateStoredToken(
+        string userId,
+        string name,
+        string rawToken,
+        string grantedRolesCsv,
+        DateTimeOffset? expiresAtUtc,
+        string? createdByUserId) =>
+        new()
+        {
+            UserId = userId,
+            Name = name,
+            TokenHash = TokenHasher.Hash(rawToken),
+            TokenPrefix = rawToken[..12],
+            GrantedRolesCsv = grantedRolesCsv,
+            ExpiresAtUtc = expiresAtUtc,
+            CreatedByUserId = createdByUserId
+        };
+
+    private static List<RoleOption> CreateRoleOptions(HashSet<string> roles, CreateTokenModel input)
+    {
+        var options = new List<RoleOption>();
+
+        if (roles.Contains(AuthRoles.Reports))
+        {
+            options.Add(new RoleOption("role-reports", "Basic read access", "Grants the Reports role for report-style API access.", () => input.IncludeReports, value => input.IncludeReports = value));
+        }
+
+        if (roles.Contains(AuthRoles.Manager))
+        {
+            options.Add(new RoleOption("role-manager", "Basic write access", "Grants the Manager role for create and review operations.", () => input.IncludeManager, value => input.IncludeManager = value));
+        }
+
+        if (roles.Contains(AuthRoles.Admin))
+        {
+            options.Add(new RoleOption("role-admin", "Admin access", "Grants the Admin role when the calling app genuinely needs it.", () => input.IncludeAdmin, value => input.IncludeAdmin = value));
+        }
+
+        return options;
+    }
+
+    private static string FormatGrantedRoles(ApiPersonalAccessToken token)
+    {
+        var roles = GrantedRoleSet.Deserialize(token.GrantedRolesCsv);
+        if (roles.Count == 0)
+        {
+            return "All current roles";
+        }
+
+        return string.Join(", ", roles.Select(role => role switch
+        {
+            AuthRoles.ApiAccess => "API access",
+            AuthRoles.Reports => "Basic read",
+            AuthRoles.Manager => "Basic write",
+            _ => role
+        }));
+    }
+
+    private static string FormatStatus(ApiPersonalAccessToken token)
+    {
+        if (token.RevokedAtUtc is not null)
+        {
+            return $"Revoked {token.RevokedAtUtc.Value.LocalDateTime}";
+        }
+
+        if (token.ExpiresAtUtc is not null && token.ExpiresAtUtc <= DateTimeOffset.UtcNow)
+        {
+            return $"Expired {token.ExpiresAtUtc.Value.LocalDateTime}";
+        }
+
+        return "Active";
+    }
+
+    private static string FormatDate(DateTimeOffset? value) =>
+        value?.LocalDateTime.ToString(CultureInfo.InvariantCulture) ?? "Never";
+
+    private static string DisplayUser(ApplicationUser user) =>
+        $"{user.DisplayName ?? user.UserName ?? user.Email ?? user.Id} ({user.Email})";
+
+    private sealed class CreateTokenModel
+    {
+        [Required]
+        [StringLength(200, MinimumLength = 3)]
+        public string Name { get; set; } = string.Empty;
+
+        [Range(1, 365)]
+        public int ExpiryDays { get; set; } = 30;
+
+        public bool IncludeAdmin { get; set; }
+
+        public bool IncludeManager { get; set; }
+
+        public bool IncludeReports { get; set; }
+    }
+
+    private sealed class RoleOption(string inputId, string label, string description, Func<bool> getValue, Action<bool> setValue)
+    {
+        public string InputId { get; } = inputId;
+        public string Label { get; } = label;
+        public string Description { get; } = description;
+
+        public bool IsSelected
+        {
+            get => getValue();
+            set => setValue(value);
+        }
+    }
+}

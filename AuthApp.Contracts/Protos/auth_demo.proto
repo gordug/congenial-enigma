@@ -1,0 +1,95 @@
+syntax = "proto3";
+
+option csharp_namespace = "AuthApp.Contracts";
+
+package authapp.demo;
+
+service AuthGateway {
+  rpc ExchangePersonalAccessToken (ExchangePersonalAccessTokenRequest) returns (TokenPairReply);
+  rpc RefreshAccessToken (RefreshAccessTokenRequest) returns (TokenPairReply);
+  rpc RegisterApiClient (RegisterApiClientRequest) returns (RegisterApiClientReply);
+  rpc GetSigningKey (GetSigningKeyRequest) returns (SigningKeyReply);
+}
+
+service DemoOperations {
+  rpc CreateJob (CreateJobRequest) returns (JobReply);
+  rpc ReviewRequest (ReviewRequestRequest) returns (ReviewRequestReply);
+  rpc GetReport (GetReportRequest) returns (ReportReply);
+}
+
+message ExchangePersonalAccessTokenRequest {
+  string api_client_id = 1;
+  string personal_access_token = 2;
+}
+
+message RefreshAccessTokenRequest {
+  string api_client_id = 1;
+  string refresh_token = 2;
+}
+
+message RegisterApiClientRequest {
+  string client_id = 1;
+  string display_name = 2;
+  string base_address = 3;
+  string public_key_pem = 4;
+  string key_id = 5;
+}
+
+message RegisterApiClientReply {
+  bool registered = 1;
+  string signing_public_key_pem = 2;
+  string signing_key_id = 3;
+}
+
+message GetSigningKeyRequest {}
+
+message SigningKeyReply {
+  string issuer = 1;
+  string audience = 2;
+  string signing_public_key_pem = 3;
+  string signing_key_id = 4;
+}
+
+message TokenPairReply {
+  string access_token = 1;
+  string refresh_token = 2;
+  int64 access_token_expires_unix_seconds = 3;
+  string user_id = 4;
+  string user_name = 5;
+  repeated string roles = 6;
+}
+
+message CreateJobRequest {
+  string requested_by_user_id = 1;
+  string title = 2;
+  string description = 3;
+}
+
+message JobReply {
+  string job_id = 1;
+  string title = 2;
+  string status = 3;
+}
+
+message ReviewRequestRequest {
+  string request_id = 1;
+  string reviewed_by_user_id = 2;
+  bool approved = 3;
+}
+
+message ReviewRequestReply {
+  string request_id = 1;
+  string status = 2;
+  string reviewed_by = 3;
+}
+
+message GetReportRequest {
+  string requested_by_user_id = 1;
+  string report_name = 2;
+}
+
+message ReportReply {
+  string report_name = 1;
+  string summary = 2;
+  repeated string lines = 3;
+}

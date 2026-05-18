@@ -1,0 +1,31 @@
+@page "/admin"
+@using AuthApp.Common.Auth
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Policy = AuthPolicies.AdminOnly)]
+
+<PageTitle>Admin dashboard</PageTitle>
+
+<h1>Admin dashboard</h1>
+
+<p>This page groups the admin-only controls used in the proposal demo.</p>
+
+<div class="row g-3">
+    <div class="col-md-6">
+        <div class="card h-100">
+            <div class="card-body">
+                <h2 class="h5">Role management</h2>
+                <p>Grant or revoke <code>Admin</code>, <code>Manager</code>, <code>Reports</code>, and <code>ApiAccess</code>.</p>
+                <a class="btn btn-primary" href="/admin/roles">Manage roles</a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card h-100">
+            <div class="card-body">
+                <h2 class="h5">API token self-service</h2>
+                <p>Users manage their own personal access tokens, expiry, and reduced API role scopes.</p>
+                <a class="btn btn-primary" href="/api-tokens">Open token manager</a>
+            </div>
+        </div>
+    </div>
+</div>

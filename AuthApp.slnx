@@ -1,0 +1,9 @@
+<Solution>
+  <Project Path="AuthApp.Api/AuthApp.Api.csproj" />
+  <Project Path="AuthApp.Client/AuthApp.Client.csproj" />
+  <Project Path="AuthApp.Common/AuthApp.Common.csproj" />
+  <Project Path="AuthApp.Contracts/AuthApp.Contracts.csproj" />
+  <Project Path="AuthApp.Data/AuthApp.Data.csproj" />
+  <Project Path="AuthApp.Service/AuthApp.Service.csproj" />
+  <Project Path="AuthApp.Web/AuthApp.Web.csproj" />
+</Solution>

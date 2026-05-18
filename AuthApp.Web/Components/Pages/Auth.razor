@@ -1,0 +1,29 @@
+﻿@page "/auth"
+
+@using System.Security.Claims
+@using AuthApp.Common.Auth
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize]
+
+<PageTitle>Auth</PageTitle>
+
+<h1>You are authenticated</h1>
+
+<AuthorizeView>
+    <p>Hello <strong>@context.User.Identity?.Name</strong>.</p>
+    <p>Your current roles:</p>
+    <ul>
+        @foreach (var role in context.User.FindAll(ClaimTypes.Role).Select(claim => claim.Value))
+        {
+            <li>@role</li>
+        }
+    </ul>
+
+    @if (!context.User.IsInRole(AuthRoles.ApiAccess))
+    {
+        <div class="alert alert-warning">
+            This account can sign into the web UI but does not currently have <code>@AuthRoles.ApiAccess</code>.
+        </div>
+    }
+</AuthorizeView>

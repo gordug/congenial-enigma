@@ -1,0 +1,43 @@
+﻿@page "/counter"
+@using AuthApp.Common.Auth
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Policy = AuthPolicies.ManagerOnly)]
+
+<PageTitle>Manager workspace</PageTitle>
+
+<h1>Manager workspace</h1>
+
+<p>This mocked page represents business actions that require the <code>Manager</code> role.</p>
+
+<div class="card">
+    <div class="card-body">
+        <h2 class="h5">Queued approvals</h2>
+        <ul class="mb-3">
+            <li>Budget change request #2026-014</li>
+            <li>New supplier onboarding #2026-022</li>
+            <li>Escalated customer refund #2026-031</li>
+        </ul>
+
+        <button class="btn btn-primary me-2" @onclick="Approve">Approve next request</button>
+        <button class="btn btn-outline-secondary" @onclick="Reject">Reject next request</button>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(lastAction))
+{
+    <div class="alert alert-success mt-3">@lastAction</div>
+}
+
+@code {
+    private string? lastAction;
+
+    private void Approve()
+    {
+        lastAction = "Mock request approved and routed to AuthApp.Service.";
+    }
+
+    private void Reject()
+    {
+        lastAction = "Mock request rejected and logged in AuthApp.Service.";
+    }
+}
